@@ -1,11 +1,20 @@
 import OpenAI from 'openai';
 import fs from 'fs';
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+let _openai: OpenAI | null = null;
+function getOpenAI(): OpenAI {
+    if (!_openai) {
+        if (!process.env.OPENAI_API_KEY) {
+            throw new Error('OPENAI_API_KEY is not set — audio transcription is unavailable');
+        }
+        _openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    }
+    return _openai;
+}
 
 export async function transcribeAudio(audioFilePath: string): Promise<string> {
     try {
-        const transcription = await openai.audio.transcriptions.create({
+        const transcription = await getOpenAI().audio.transcriptions.create({
             file: fs.createReadStream(audioFilePath),
             model: 'whisper-1',
             language: 'en',
