@@ -1,0 +1,18 @@
+{
+  "name": "safelink-monorepo",
+  "version": "1.0.0",
+  "description": "SafeLink Real-Time Emergency Help & Disaster Response System Monorepo",
+  "scripts": {
+    "install:backend": "npm install --prefix backend",
+    "install:dashboard": "npm install --prefix dashboard",
+    "install:mobile": "npm install --prefix mobile",
+    "build:backend": "npm run build --prefix backend",
+    "build:dashboard": "npm run build --prefix dashboard",
+    "postinstall": "npm run install:backend && npm run install:dashboard && npm run install:mobile",
+    "build": "npm run build:backend && npm run build:dashboard",
+    "start": "npm run start --prefix backend"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
