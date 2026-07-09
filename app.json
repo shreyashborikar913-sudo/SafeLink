@@ -7,6 +7,12 @@
     },
     "android": {
       "package": "com.shreyash_17borikar.safelinkmonorepo"
+    },
+    "ios": {
+      "bundleIdentifier": "y",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     }
   }
 }
