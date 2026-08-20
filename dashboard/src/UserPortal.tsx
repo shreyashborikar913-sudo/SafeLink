@@ -17,6 +17,7 @@ interface NearestStation {
     lng: number;
     address?: string;
     fallback: boolean;
+    fallbackReason?: 'no_gps' | 'no_results';
 }
 
 const EMERGENCY_SERVICES = [
@@ -100,11 +101,13 @@ function formatDistance(m: number): string {
 function NearestStationModal({
     service,
     location,
+    locError,
     onClose,
     onCallLogged,
 }: {
     service: typeof EMERGENCY_SERVICES[0];
     location: { lat: number; lng: number } | null;
+    locError: string;
     onClose: () => void;
     onCallLogged: () => void;
 }) {
@@ -116,20 +119,25 @@ function NearestStationModal({
         let cancelled = false;
         async function fetchNearest() {
             if (!location) {
-                setStation({
-                    name: `National ${service.label} Helpline`,
-                    phone: service.fallbackNumber,
-                    distance: 0,
-                    lat: 0,
-                    lng: 0,
-                    fallback: true,
-                });
-                setLoading(false);
+                if (locError) {
+                    setStation({
+                        name: `National ${service.label} Helpline`,
+                        phone: service.fallbackNumber,
+                        distance: 0,
+                        lat: 0,
+                        lng: 0,
+                        fallback: true,
+                        fallbackReason: 'no_gps',
+                    });
+                    setLoading(false);
+                } else {
+                    setLoading(true);
+                }
                 return;
             }
 
             const { lat, lng } = location;
-            const radius = 8000; // 8 km search radius
+            const radius = 12000; // 12 km search radius
 
             // Build Overpass QL query for the specific amenity type
             const query = `[out:json][timeout:10];
@@ -183,6 +191,7 @@ out center;`;
                         lat: 0,
                         lng: 0,
                         fallback: true,
+                        fallbackReason: 'no_results',
                     });
                 }
             }
@@ -190,7 +199,7 @@ out center;`;
         }
         fetchNearest();
         return () => { cancelled = true; };
-    }, [service, location]);
+    }, [service, location, locError]);
 
     const handleCall = () => {
         if (!station) return;
@@ -216,7 +225,14 @@ out center;`;
                     <span style={{ fontSize: 48 }}>{service.icon}</span>
                     <div>
                         <div style={m.modalTitle}>{service.label} Emergency</div>
-                        <div style={m.modalSubtitle}>Finding nearest {service.label.toLowerCase()} station…</div>
+                        <div style={m.modalSubtitle}>
+                            {loading 
+                                ? `Finding nearest ${service.label.toLowerCase()} station…` 
+                                : station?.fallback 
+                                    ? `Showing general helpline` 
+                                    : `Found nearest ${service.label.toLowerCase()} station`
+                            }
+                        </div>
                     </div>
                     <button style={m.closeBtn} onClick={onClose}>✕</button>
                 </div>
@@ -226,14 +242,20 @@ out center;`;
                     {loading ? (
                         <div style={m.loadingBox}>
                             <div style={m.spinner} />
-                            <div style={m.loadingText}>Searching nearby {service.label.toLowerCase()} stations…</div>
-                            <div style={m.loadingHint}>Using your GPS to find the closest station</div>
+                            <div style={m.loadingText}>
+                                {!location ? 'Waiting for GPS location…' : `Searching nearby ${service.label.toLowerCase()} stations…`}
+                            </div>
+                            <div style={m.loadingHint}>
+                                {!location ? 'Please make sure location access is enabled' : 'Using your GPS to find the closest station'}
+                            </div>
                         </div>
                     ) : station ? (
                         <>
                             {station.fallback && (
                                 <div style={m.fallbackBanner}>
-                                    ⚠️ No nearby station found in database — showing national helpline
+                                    {station.fallbackReason === 'no_gps' 
+                                        ? '⚠️ GPS location unavailable — showing national helpline' 
+                                        : '⚠️ No nearby station found in database — showing national helpline'}
                                 </div>
                             )}
 
@@ -440,6 +462,7 @@ export default function UserPortal({ userInfo, onLogout }: { userInfo: any; onLo
                 <NearestStationModal
                     service={activeService}
                     location={location}
+                    locError={locError}
                     onClose={() => setActiveService(null)}
                     onCallLogged={handleCallLogged}
                 />
