@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
     View, Text, TouchableOpacity, StyleSheet, Alert, Animated,
-    StatusBar, ScrollView, Platform, Vibration,
+    StatusBar, ScrollView, Platform, Vibration, ActivityIndicator, Linking,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { triggerSOS, callEmergencyService, SOSType } from '../services/sos';
-import { startLocationTracking, stopLocationTracking } from '../services/location';
+import {
+    triggerSOS, callEmergencyService, SOSType,
+    getNearestContact, logEmergencyCall, EMERGENCY_NUMBERS
+} from '../services/sos';
+import {
+    startLocationTracking, stopLocationTracking, getCurrentLocation
+} from '../services/location';
 
 const EMERGENCY_SERVICES = [
     { type: 'POLICE' as SOSType, label: 'Police', emoji: '🚔', color: '#3B82F6' },
@@ -17,6 +22,7 @@ export default function HomeScreen({ navigation }: any) {
     const { user } = useAuth();
     const [sosActive, setSosActive] = useState(false);
     const [location, setLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+    const [loadingService, setLoadingService] = useState<string | null>(null);
     const pulseAnim = useRef(new Animated.Value(1)).current;
     const glowAnim = useRef(new Animated.Value(0.4)).current;
 
@@ -64,11 +70,108 @@ export default function HomeScreen({ navigation }: any) {
         );
     };
 
-    const handleEmergencyCall = (type: SOSType, label: string) => {
-        Alert.alert(`Call ${label}?`, `This will call ${label} directly.`, [
-            { text: 'Cancel', style: 'cancel' },
-            { text: `Call ${label}`, onPress: () => callEmergencyService(type) },
-        ]);
+    const handleEmergencyCall = async (type: SOSType, label: string) => {
+        if (loadingService) return;
+
+        Alert.alert(
+            `📞 Call ${label}`,
+            `Would you like to search for the nearest ${label.toLowerCase()} station or call the national emergency line?`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: `Call National (${EMERGENCY_NUMBERS[type]})`,
+                    onPress: () => callEmergencyService(type)
+                },
+                {
+                    text: 'Find Nearest & Call',
+                    onPress: async () => {
+                        setLoadingService(label);
+                        let lat = location?.latitude;
+                        let lng = location?.longitude;
+
+                        if (!lat || !lng) {
+                            try {
+                                const freshLoc = await getCurrentLocation();
+                                lat = freshLoc.latitude;
+                                lng = freshLoc.longitude;
+                            } catch {
+                                Alert.alert("Location Error", "Could not acquire GPS location. Calling national number.");
+                                callEmergencyService(type);
+                                setLoadingService(null);
+                                return;
+                            }
+                        }
+
+                        try {
+                            const contact = await getNearestContact(type as any, lat, lng);
+                            if (contact) {
+                                const { name, phone, distance } = contact;
+                                const distanceStr = distance >= 1000 
+                                    ? `${(distance / 1000).toFixed(1)} km` 
+                                    : `${distance} meters`;
+
+                                if (phone) {
+                                    Alert.alert(
+                                        `🚨 Nearest ${label} Station`,
+                                        `Station: ${name}\nDistance: ${distanceStr}\nPhone: ${phone}`,
+                                        [
+                                            { text: 'Cancel', style: 'cancel' },
+                                            {
+                                                text: 'Call Station',
+                                                onPress: async () => {
+                                                    Linking.openURL(`tel:${phone}`);
+                                                    await logEmergencyCall({
+                                                        serviceType: type,
+                                                        stationName: name,
+                                                        stationPhone: phone,
+                                                        latitude: lat!,
+                                                        longitude: lng!,
+                                                        distance
+                                                    });
+                                                }
+                                            },
+                                            {
+                                                text: `Call National (${EMERGENCY_NUMBERS[type]})`,
+                                                onPress: () => callEmergencyService(type)
+                                            }
+                                        ]
+                                    );
+                                } else {
+                                    Alert.alert(
+                                        `🚨 Nearest ${label} Station`,
+                                        `Station: ${name}\nDistance: ${distanceStr}\n(No phone number listed in database)`,
+                                        [
+                                            { text: 'Cancel', style: 'cancel' },
+                                            {
+                                                text: `Call National (${EMERGENCY_NUMBERS[type]})`,
+                                                onPress: () => callEmergencyService(type)
+                                            }
+                                        ]
+                                    );
+                                }
+                            } else {
+                                Alert.alert(
+                                    `🚨 Nearest ${label} Station`,
+                                    `Could not find any nearby ${label.toLowerCase()} stations.`,
+                                    [
+                                        { text: 'Cancel', style: 'cancel' },
+                                        {
+                                            text: `Call National (${EMERGENCY_NUMBERS[type]})`,
+                                            onPress: () => callEmergencyService(type)
+                                        }
+                                    ]
+                                );
+                            }
+                        } catch (err) {
+                            Alert.alert("Error", "Failed to fetch nearest station details. Calling national number.");
+                            callEmergencyService(type);
+                        } finally {
+                            setLoadingService(null);
+                        }
+                    }
+                }
+            ]
+        );
     };
 
     return (
@@ -109,8 +212,13 @@ export default function HomeScreen({ navigation }: any) {
                             <TouchableOpacity
                                 key={s.type}
                                 style={[styles.serviceCard, { backgroundColor: s.color + '22', borderColor: s.color }]}
-                                onPress={() => handleEmergencyCall(s.type, s.label)}>
-                                <Text style={styles.serviceEmoji}>{s.emoji}</Text>
+                                onPress={() => handleEmergencyCall(s.type, s.label)}
+                                disabled={loadingService !== null}>
+                                {loadingService === s.label ? (
+                                    <ActivityIndicator size="small" color={s.color} style={{ height: 38, justifyContent: 'center' }} />
+                                ) : (
+                                    <Text style={styles.serviceEmoji}>{s.emoji}</Text>
+                                )}
                                 <Text style={[styles.serviceLabel, { color: s.color }]}>{s.label}</Text>
                             </TouchableOpacity>
                         ))}

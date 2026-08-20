@@ -5,7 +5,7 @@ import { Linking } from 'react-native';
 
 export type SOSType = 'SOS' | 'POLICE' | 'AMBULANCE' | 'FIRE';
 
-const EMERGENCY_NUMBERS: Record<SOSType, string> = {
+export const EMERGENCY_NUMBERS: Record<SOSType, string> = {
     SOS: '112',
     POLICE: '100',
     AMBULANCE: '108',
@@ -47,4 +47,38 @@ export async function getSavedAlerts(): Promise<any[]> {
     } catch {
         return [];
     }
+}
+
+export interface NearestContact {
+    name: string;
+    phone: string | null;
+    distance: number;
+    latitude: number;
+    longitude: number;
+}
+
+export async function getNearestContact(
+    type: 'POLICE' | 'AMBULANCE' | 'FIRE',
+    latitude: number,
+    longitude: number
+): Promise<NearestContact | null> {
+    try {
+        const res = await api.post('/api/sos/nearest-contact', { type, latitude, longitude });
+        return res.data.contact;
+    } catch {
+        return null;
+    }
+}
+
+export async function logEmergencyCall(callData: {
+    serviceType: string;
+    stationName: string;
+    stationPhone: string;
+    latitude: number;
+    longitude: number;
+    distance: number;
+}): Promise<void> {
+    try {
+        await api.post('/api/sos/emergency-call', callData);
+    } catch { }
 }
